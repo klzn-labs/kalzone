@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"net/http"
-	"sort"
 
 	"github.com/gin-gonic/gin"
 	catalog "github.com/klzn-labs/kalzone/app/catalog/entities"
@@ -14,6 +13,7 @@ import (
 	"github.com/klzn-labs/kalzone/internal/requestctx"
 	"github.com/klzn-labs/kalzone/pkg/actor"
 	"github.com/klzn-labs/kalzone/pkg/apperror"
+	"github.com/klzn-labs/kalzone/pkg/config"
 )
 
 type Services interface {
@@ -30,19 +30,18 @@ type Platform interface {
 	Component(ctx context.Context, name string) (deploy.PlatformComponent, error)
 }
 
-type Section struct {
-	Team   team.Team
-	Rows   []web.ServiceStatus
-	Broken int
-}
-
 type listData struct {
-	Sections  []Section
-	Platform  *deploy.PlatformComponent
-	Prod      catalog.Environment
-	Total     int
-	Broken    int
-	Deploying int
+	Rows       []Row
+	Teams      []TeamOption
+	TeamsLabel string
+	Sorts      []SortOption
+	View       View
+	Platform   *deploy.PlatformComponent
+	Prod       catalog.Environment
+	Catalog    int
+	Total      int
+	Broken     int
+	Deploying  int
 }
 
 type newData struct {
@@ -58,14 +57,20 @@ type ServicesHandler struct {
 	services Services
 	teams    Teams
 	platform Platform
+	secure   bool
 }
 
-func NewServicesHandler(renderer *web.Renderer, views web.Views, statuses web.Statuses, services Services, teams Teams, platform Platform) ServicesHandler {
-	return ServicesHandler{renderer: renderer, views: views, statuses: statuses, services: services, teams: teams, platform: platform}
+func NewServicesHandler(cfg config.Config, renderer *web.Renderer, views web.Views, statuses web.Statuses, services Services, teams Teams, platform Platform) ServicesHandler {
+	return ServicesHandler{renderer: renderer, views: views, statuses: statuses, services: services, teams: teams, platform: platform, secure: cfg.SecureCookies()}
 }
 
 func (h ServicesHandler) List(c *gin.Context) {
-	d, err := h.list(c.Request.Context(), requestctx.ActorFrom(c))
+	if c.Query("view") != "" {
+		h.saveView(c)
+		return
+	}
+	raw, _ := c.Cookie(viewCookie)
+	d, err := h.list(c.Request.Context(), requestctx.ActorFrom(c), decodeView(raw))
 	if err != nil {
 		web.ErrorPage(c, h.renderer, err)
 		return
@@ -73,7 +78,19 @@ func (h ServicesHandler) List(c *gin.Context) {
 	h.renderer.Render(c, http.StatusOK, "services", web.Page{Title: "Services", Nav: "services", Data: d})
 }
 
-func (h ServicesHandler) list(ctx context.Context, a actor.Actor) (listData, error) {
+func (h ServicesHandler) saveView(c *gin.Context) {
+	teams, err := h.teams.ListFor(c.Request.Context(), requestctx.ActorFrom(c))
+	if err != nil {
+		web.ErrorPage(c, h.renderer, err)
+		return
+	}
+	v := submittedView(c.Query("sort"), c.QueryArray("team"), teams)
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(viewCookie, v.Encode(), viewMaxAge, "/services", "", h.secure, true)
+	c.Redirect(http.StatusSeeOther, "/services")
+}
+
+func (h ServicesHandler) list(ctx context.Context, a actor.Actor, v View) (listData, error) {
 	d, services, err := h.catalog(ctx, a)
 	if err != nil {
 		return listData{}, err
@@ -83,8 +100,11 @@ func (h ServicesHandler) list(ctx context.Context, a actor.Actor) (listData, err
 		return listData{}, err
 	}
 	teams, err := h.teams.ListFor(ctx, a)
-	d.Sections, d.Total = sections(teams, statuses), len(statuses)
-	d.Broken, d.Deploying = counts(statuses)
+	d.View, d.Sorts, d.Catalog = v, sortOptions, len(statuses)
+	d.Teams = teamOptions(teams, statuses, v)
+	d.TeamsLabel, d.Rows = teamsLabel(d.Teams), rows(d.Teams, statuses, v.Sort)
+	d.Total = len(d.Rows)
+	d.Broken, d.Deploying = counts(d.Rows)
 	return d, err
 }
 
@@ -112,43 +132,9 @@ func visible(a actor.Actor, all []catalog.Service) []catalog.Service {
 	return shown
 }
 
-func sections(teams []team.Team, statuses []web.ServiceStatus) []Section {
-	result := []Section{}
-	for _, t := range teams {
-		s := Section{Team: t}
-		for _, st := range statuses {
-			s.add(st)
-		}
-		if len(s.Rows) > 0 {
-			result = append(result, s.sorted())
-		}
-	}
-	return result
-}
-
-func (s *Section) add(st web.ServiceStatus) {
-	if st.Service.OwnerTeamID != s.Team.ID {
-		return
-	}
-	s.Rows = append(s.Rows, st)
-	if st.Broken() {
-		s.Broken++
-	}
-}
-
-func (s Section) sorted() Section {
-	sort.SliceStable(s.Rows, func(i, j int) bool {
-		if s.Rows[i].Broken() != s.Rows[j].Broken() {
-			return s.Rows[i].Broken()
-		}
-		return s.Rows[i].Service.Name < s.Rows[j].Service.Name
-	})
-	return s
-}
-
-func counts(statuses []web.ServiceStatus) (int, int) {
+func counts(rows []Row) (int, int) {
 	broken, deploying := 0, 0
-	for _, st := range statuses {
+	for _, st := range rows {
 		if st.Broken() {
 			broken++
 		}

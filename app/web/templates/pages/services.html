@@ -5,55 +5,62 @@
     <h1>Services</h1>
     <p class="lead counts"><span>{{$d.Total}} service{{if ne $d.Total 1}}s{{end}}</span>{{if $d.Broken}}<span class="attn">{{$d.Broken}} need{{if eq $d.Broken 1}}s{{end}} attention</span>{{else}}<span>all fine</span>{{end}}{{if $d.Deploying}}<span>{{$d.Deploying}} deploying</span>{{end}}</p>
   </div>
-  <div class="actions"><a class="btn btn-primary" href="/services/new">{{icon "plus"}}New service</a></div>
+  <div class="actions">
+    {{if $d.Catalog}}<form class="list-view" method="get" action="/services">
+      <input type="hidden" name="view" value="1">
+      <label class="inline-field">Sort <select name="sort">{{range $d.Sorts}}<option value="{{.Key}}"{{if eq .Key $d.View.Sort}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <details class="pick">
+        <summary class="btn">Teams <span class="pick-count">{{$d.TeamsLabel}}</span>{{icon "chevron-down"}}</summary>
+        <div class="pick-menu">
+          {{range $d.Teams}}<label class="pick-item"><input type="checkbox" name="team" value="{{.Team.Slug}}"{{if .Shown}} checked{{end}}><span>{{.Team.Name}}</span><span class="muted">{{.Count}}</span></label>{{end}}
+          <button class="btn" type="submit">Apply</button>
+        </div>
+      </details>
+    </form>{{end}}
+    <a class="btn btn-primary" href="/services/new">{{icon "plus"}}New service</a>
+  </div>
 </div>
 
-{{range $d.Sections}}
-<details class="team-section" open data-team="{{.Team.Slug}}">
-  <summary class="team-head">
-    <span class="chev" aria-hidden="true">{{icon "chevron"}}</span>
-    <h2>{{.Team.Name}}</h2>
-    <span class="muted">{{len .Rows}}</span>
-    {{if .Broken}}<span class="attn">{{.Broken}} need{{if eq .Broken 1}}s{{end}} attention</span>{{else}}<span class="muted small">all fine</span>{{end}}
-  </summary>
-  <div class="card"><div class="table-scroll"><table class="table service-rows"><colgroup><col class="c-mark"><col class="c-svc"><col class="c-rel"><col class="c-build"><col class="c-prod"><col></colgroup>
-    <thead><tr><th class="mark-col"><span class="sr-only">State</span></th><th>Service</th><th>Latest release</th><th>Build</th><th>In {{$d.Prod.Name}}</th><th>Now</th></tr></thead>
-    <tbody>{{range .Rows}}{{template "service-row" dict "Status" . "Prod" $d.Prod}}{{end}}</tbody>
-  </table></div></div>
-</details>
+{{if or $d.Rows $d.Platform}}
+<div class="card"><div class="table-scroll"><table class="table service-rows"><colgroup><col class="c-mark"><col class="c-svc"><col class="c-team"><col class="c-rel"><col class="c-build"><col class="c-prod"><col></colgroup>
+  <thead><tr><th class="mark-col"><span class="sr-only">State</span></th><th>Service</th><th>Team</th><th>Latest release</th><th>Build</th><th>In {{$d.Prod.Name}}</th><th>Now</th></tr></thead>
+  <tbody>
+    {{range $d.Rows}}{{template "service-row" dict "Status" . "Prod" $d.Prod}}{{end}}
+    {{with $d.Platform}}<tr data-team="platform">
+      <td class="mark-col">{{if .Healthy}}<span class="calm" title="Running"><i></i></span>{{else}}<span class="alarm" title="Not running" role="img" aria-label="Not running"><i></i></span>{{end}}</td>
+      <td><a class="stacked" href="/platform/{{.Name}}"><b>Kalzone {{.Name}}</b><small>deployed from kalzone-infra</small></a></td>
+      <td class="team-col"><span class="muted">Platform</span></td>
+      <td class="muted">—</td>
+      <td class="muted">—</td>
+      <td><span class="stacked"><b class="mono">{{short .Live.Commit 7}}</b><small>seen {{ago .ObservedAt}}</small></span></td>
+      <td>{{if .Healthy}}<span class="muted">—</span>{{else}}<span class="why">Control plane not running</span>{{end}}</td>
+    </tr>{{end}}
+  </tbody>
+</table></div></div>
+{{else if $d.Catalog}}
+  <div class="card">{{template "empty" dict "Icon" "users" "Title" "No team selected" "Text" "Pick at least one team under Teams to see its services."}}</div>
 {{else}}
   <div class="card">{{template "empty" dict "Icon" "box" "Title" "The catalog is empty" "Text" "Register the first service to get started." "Href" "/services/new" "Action" "New service"}}</div>
 {{end}}
-
-{{with $d.Platform}}
-<details class="team-section" open data-team="platform">
-  <summary class="team-head"><span class="chev" aria-hidden="true">{{icon "chevron"}}</span><h2>Platform</h2><span class="muted">1</span><span class="muted small">read-only</span></summary>
-  <div class="card"><div class="table-scroll"><table class="table service-rows"><colgroup><col class="c-mark"><col class="c-svc"><col class="c-rel"><col class="c-build"><col class="c-prod"><col></colgroup>
-    <tbody><tr>
-      <td class="mark-col">{{if .Healthy}}<span class="calm" title="Running"><i></i></span>{{else}}<span class="alarm" title="Not running" role="img" aria-label="Not running"><i></i></span>{{end}}</td>
-      <td><a class="stacked" href="/platform/{{.Name}}"><b>Kalzone {{.Name}}</b><small>deployed from kalzone-infra</small></a></td>
-      <td colspan="2" class="muted">—</td>
-      <td><span class="stacked"><b class="mono">{{short .Live.Commit 7}}</b><small>seen {{ago .ObservedAt}}</small></span></td>
-      <td>{{if .Healthy}}<span class="muted">—</span>{{else}}<span class="why">Control plane not running</span>{{end}}</td>
-    </tr></tbody>
-  </table></div></div>
-</details>
-{{end}}
 <script>
-document.querySelectorAll('details.team-section').forEach(function (el) {
-  var key = 'kalzone-team-' + el.dataset.team;
-  try { if (localStorage.getItem(key) === 'closed') el.open = false; } catch (e) {}
-  el.addEventListener('toggle', function () {
-    try { localStorage.setItem(key, el.open ? 'open' : 'closed'); } catch (e) {}
-  });
-});
+(function () {
+  var form = document.querySelector('form.list-view');
+  if (!form) return;
+  var pick = form.querySelector('details.pick');
+  var changed = false;
+  form.querySelector('select').addEventListener('change', function () { form.submit(); });
+  pick.addEventListener('change', function () { changed = true; });
+  pick.addEventListener('toggle', function () { if (!pick.open && changed) form.submit(); });
+  document.addEventListener('click', function (e) { if (pick.open && !pick.contains(e.target)) pick.open = false; });
+})();
 </script>
 {{end}}
 
 {{define "service-row"}}{{$st := .Status}}{{$latest := $st.Latest}}{{$live := $st.Live}}{{$running := $st.Running}}
-<tr>
+<tr data-team="{{$st.Team.Slug}}">
   <td class="mark-col">{{if $st.Broken}}<span class="alarm" title="{{index $st.Problems 0}}" role="img" aria-label="Has problems"><i></i></span>{{else}}<span class="calm" title="All fine"><i></i></span>{{end}}</td>
   <td><a class="stacked" href="/services/{{$st.Service.Slug}}"><b>{{$st.Service.Name}}</b><small class="mono">{{$st.Service.Slug}}</small></a></td>
+  <td class="team-col"><a class="team-link" href="/teams/{{$st.Team.Slug}}">{{$st.Team.Name}}</a></td>
   <td>{{if $latest}}<span class="stacked"><b class="mono">#{{$latest.Number}}</b><small>{{ago $latest.CreatedAt}}</small></span>{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{if $latest}}{{template "build-pill" $latest.Status}}{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{if $live}}<span class="stacked"><b class="mono">#{{$live.ReleaseNumber}}</b><small>since {{ago (deref $live.FinishedAt)}}</small></span>{{else}}<span class="muted">Never deployed</span>{{end}}</td>

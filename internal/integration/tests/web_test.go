@@ -127,19 +127,44 @@ func Test_GrafanaKeysServeTheSigningKeysPublicHalf(t *testing.T) {
 	require.NotContains(t, keys.Body, `"d"`)
 }
 
-func Test_TheCatalogGroupsServicesUnderTheirTeams(t *testing.T) {
+func Test_TheCatalogListsServicesInOneTableWithTheirTeam(t *testing.T) {
 	_, p := setupPlaces(t)
 	createReviews(t, p)
 	p.root.MustJSON(t, http.MethodPost, "/api/v1/services", reviewsService(), http.StatusCreated, nil)
 
 	body := p.root.Do(t, http.MethodGet, "/services", nil).Body
-	order := []int{
-		strings.Index(body, `data-team="places"`), strings.Index(body, `href="/services/places-api"`),
-		strings.Index(body, `data-team="reviews"`), strings.Index(body, `href="/services/reviews-api"`),
-	}
 
-	require.NotContains(t, order, -1)
-	require.IsIncreasing(t, order)
+	require.Equal(t, 1, strings.Count(body, `<table class="table service-rows">`))
+	require.Contains(t, body, `<a class="team-link" href="/teams/places">`)
+	require.Contains(t, body, `<a class="team-link" href="/teams/reviews">`)
+	require.Contains(t, body, `<input type="checkbox" name="team" value="reviews" checked>`)
+}
+
+func Test_TheCatalogRemembersTheSortAndTheTeamsPickedInACookie(t *testing.T) {
+	_, p := setupPlaces(t)
+	createReviews(t, p)
+	p.root.MustJSON(t, http.MethodPost, "/api/v1/services", reviewsService(), http.StatusCreated, nil)
+
+	saved := p.root.Do(t, http.MethodGet, "/services?view=1&sort=deploy&team=places", nil)
+	body := p.root.Do(t, http.MethodGet, "/services", nil).Body
+
+	require.Equal(t, http.StatusSeeOther, saved.Status)
+	require.Equal(t, "/services", saved.Location)
+	require.Contains(t, body, `<option value="deploy" selected>`)
+	require.Contains(t, body, `href="/services/places-api"`)
+	require.NotContains(t, body, `href="/services/reviews-api"`)
+	require.Contains(t, body, `<input type="checkbox" name="team" value="reviews">`)
+	require.Contains(t, body, `<span class="pick-count">1 of 2</span>`)
+}
+
+func Test_TheCatalogSaysSoWhenNoTeamIsPicked(t *testing.T) {
+	_, p := setupPlaces(t)
+
+	p.root.Do(t, http.MethodGet, "/services?view=1&sort=name", nil)
+	body := p.root.Do(t, http.MethodGet, "/services", nil).Body
+
+	require.Contains(t, body, "No team selected")
+	require.NotContains(t, body, `href="/services/places-api"`)
 }
 
 func Test_TeamPageSuggestsOnlyPeopleWhoShareATeam(t *testing.T) {
