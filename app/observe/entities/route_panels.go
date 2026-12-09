@@ -3,14 +3,14 @@ package entities
 import "fmt"
 
 const (
-	traefikContainer = "plateful-traefik-1"
+	traefikContainer = "(kalzone|plateful)-traefik-1"
 	routeLabel       = "label_format route=\"{{if or (eq .DownstreamStatus `404`) (eq .DownstreamStatus `405`)}}unmatched{{else}}{{.RequestMethod}} {{regexReplaceAll `/[0-9]+\\\\b` (regexReplaceAll `/[0-9a-fA-F-]{16,}\\\\b` (regexReplaceAll `/[0-9]{4}-[0-9]{2}-[0-9]{2}\\\\b` .RequestPath `/:date`) `/:id`) `/:id`}}{{end}}\""
 	topRoutes        = 8
 	latencyInterval  = "5m"
 )
 
 func AccessLog(name string) string {
-	return fmt.Sprintf(`{container="%s"} |= "RequestPath" | json | __error__="" | ServiceName=~"%s-(blue|green)@file" | %s`,
+	return fmt.Sprintf(`{container=~"%s"} |= "RequestPath" | json | __error__="" | ServiceName=~"%s-(blue|green)@file" | %s`,
 		traefikContainer, name, routeLabel)
 }
 

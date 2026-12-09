@@ -8,7 +8,7 @@ import (
 
 const (
 	databasePanelsHeight = 19
-	mysqlContainer       = "plateful-mysql-1"
+	mysqlContainer       = "(kalzone|plateful)-mysql-1"
 	statements           = "mysql_perf_schema_events_statements"
 	sharedCPU            = "Shared by every service on this MySQL server"
 )
@@ -89,7 +89,7 @@ func limitOverride(name string) map[string]any {
 
 func mysqlCPU(y int) map[string]any {
 	panel := timeseries(PanelMySQLCPU, "MySQL CPU (shared)", "percentunit", 16, y,
-		fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{name="%s"}[$__rate_interval]))`, mysqlContainer))
+		fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{name=~"%s"}[$__rate_interval]))`, mysqlContainer))
 	panel["description"] = sharedCPU
 	return panel
 }

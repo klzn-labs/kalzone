@@ -23,5 +23,5 @@ func CPUQuery(slug string, cpuMillis int) string {
 }
 
 func DBCPUQuery() string {
-	return fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{name="%s"}[%s])) * 100`, mysqlContainer, HealthWindow)
+	return fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{name=~"%s"}[%s])) * 100`, mysqlContainer, HealthWindow)
 }

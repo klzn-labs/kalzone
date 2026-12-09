@@ -109,7 +109,7 @@ func metricName(matchers []*labels.Matcher) string {
 
 func pinsSharedDatabaseContainer(matchers []*labels.Matcher) bool {
 	for _, m := range matchers {
-		if m.Name == "name" && m.Type == labels.MatchEqual && m.Value == mysqlContainer {
+		if m.Name == "name" && m.Type == labels.MatchRegexp && m.Value == mysqlContainer {
 			return strings.HasPrefix(metricName(matchers), "container_")
 		}
 	}

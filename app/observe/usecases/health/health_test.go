@@ -67,7 +67,7 @@ func byMetric(h entities.Health) map[entities.Metric]entities.Reading {
 }
 
 func Test_NowReadsEachMetricAgainstTheDefaultOrTheServiceLimit(t *testing.T) {
-	q := &querier{values: map[string]float64{"traefik": 410, `name=~"legendsgrid`: 12, "plateful-mysql-1": 46}}
+	q := &querier{values: map[string]float64{"traefik": 410, `name=~"legendsgrid`: 12, `name=~"(kalzone|plateful)-mysql-1"`: 46}}
 	target := health.Target{Slug: "legendsgrid", CPUMillis: 500, Database: true, Limits: catalog.Limits{ResponseMS: 500}}
 
 	readings := byMetric(usecase(q).Now(ctx, target))
@@ -101,7 +101,7 @@ func Test_AFailedQueryIsUnknownAndNeverOver(t *testing.T) {
 
 func Test_DayKeepsTheSeriesAndItsPeakButIgnoresAOneMinuteSpike(t *testing.T) {
 	clock.WithTime(time.Date(2026, 10, 21, 9, 0, 0, 0, time.UTC))
-	q := &querier{values: map[string]float64{"plateful-mysql-1": 46}}
+	q := &querier{values: map[string]float64{`name=~"(kalzone|plateful)-mysql-1"`: 46}}
 
 	h := usecase(q).Day(ctx, health.Target{Slug: "legendsgrid", Database: true})
 	db := byMetric(h)[entities.MetricDBCPU]

@@ -49,7 +49,7 @@ func Test_Dashboard_AddsTheDatabaseRowFilteredByServiceAndEnv(t *testing.T) {
 	require.Contains(t, body, `kalzone_database_attachment{service=\"api\",environment=\"$env\"}`)
 	require.Contains(t, body, `and on(mysql_user)`)
 	require.Contains(t, body, `and on(schema)`)
-	require.Contains(t, body, `container_cpu_usage_seconds_total{name=\"plateful-mysql-1\"}`)
+	require.Contains(t, body, `container_cpu_usage_seconds_total{name=~\"(kalzone|plateful)-mysql-1\"}`)
 	require.Contains(t, body, "Shared by every service on this MySQL server")
 	require.Contains(t, body, `increase(mysql_perf_schema_events_statements_seconds_total[$__range])`)
 	require.Contains(t, body, `"title":"Slowest queries"`)

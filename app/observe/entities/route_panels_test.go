@@ -11,7 +11,7 @@ import (
 func Test_AccessLog_ReadsTheServicesTraefikLinesWithIDsCollapsed(t *testing.T) {
 	query := entities.AccessLog("api-${env}")
 
-	require.Contains(t, query, `{container="plateful-traefik-1"} |= "RequestPath" | json | __error__=""`)
+	require.Contains(t, query, `{container=~"(kalzone|plateful)-traefik-1"} |= "RequestPath" | json | __error__=""`)
 	require.Contains(t, query, `ServiceName=~"api-${env}-(blue|green)@file"`)
 	require.Contains(t, query, "regexReplaceAll `/[0-9]+\\\\b`")
 	require.Contains(t, query, "regexReplaceAll `/[0-9a-fA-F-]{16,}\\\\b` (regexReplaceAll")
@@ -42,7 +42,7 @@ func Test_Dashboard_HasRequestsAndP95ByRouteFromTheAccessLog(t *testing.T) {
 	body := dashboardJSON(t, entities.Service{Slug: "web", Name: "Web"})
 
 	require.Contains(t, body, `"title":"Requests by route"`)
-	require.Contains(t, body, `topk(8, sum by (route) (count_over_time({container=\"plateful-traefik-1\"}`)
+	require.Contains(t, body, `topk(8, sum by (route) (count_over_time({container=~\"(kalzone|plateful)-traefik-1\"}`)
 	require.Contains(t, body, `"title":"p95 by route"`)
 	require.Contains(t, body, `| unwrap Duration [$__interval]) by (route)) / 1e9`)
 	require.Contains(t, body, `"gridPos":{"h":8,"w":12,"x":12,"y":16}`)

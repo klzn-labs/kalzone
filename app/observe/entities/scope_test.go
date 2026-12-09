@@ -45,9 +45,17 @@ func Test_ScopeQuery_LimitsStatementsBySchemaAndLeavesServerWideCountersAlone(t 
 }
 
 func Test_ScopeQuery_LetsTheSharedDatabaseContainerThrough(t *testing.T) {
-	query := `rate(container_cpu_usage_seconds_total{name="plateful-mysql-1"}[5m])`
+	query := `rate(container_cpu_usage_seconds_total{name=~"(kalzone|plateful)-mysql-1"}[5m])`
 
 	require.Equal(t, query, scoped(t, query, teamA))
+}
+
+func Test_ScopeQuery_LimitsAnyOtherContainerRegexToTheTeam(t *testing.T) {
+	query := `rate(container_cpu_usage_seconds_total{name=~".+-mysql-1"}[5m])`
+
+	limited := `rate(container_cpu_usage_seconds_total{name=~"(?:api|web\\.v2)-(?:dev|prod)-(?:blue|green)",name=~".+-mysql-1"}[5m])`
+
+	require.Equal(t, limited, scoped(t, query, teamA))
 }
 
 func Test_ScopeQuery_EmptiesSelectorsWithoutAKnownMetricName(t *testing.T) {
