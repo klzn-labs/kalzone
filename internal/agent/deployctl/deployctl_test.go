@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klzn-labs/kalzone/internal/agent"
 	"github.com/klzn-labs/kalzone/internal/agent/deployctl"
 	"github.com/klzn-labs/kalzone/pkg/agentapi"
 	"github.com/stretchr/testify/require"
@@ -52,6 +53,7 @@ func setup(t *testing.T) (deployctl.Runtime, string) {
 		Root: root, Deployctl: filepath.Join(bin, "deployctl"), Docker: filepath.Join(bin, "docker"),
 		RunURL:              func(w agentapi.Workload) string { return "https://platform/" + w.Name },
 		InternalEntrypoints: map[string]string{"dev": "backend-dev"},
+		HTTPS:               true,
 	}
 	return runtime, bin
 }
@@ -91,6 +93,17 @@ func Test_Apply_WritesTheFilesAndRunsDeployctl(t *testing.T) {
 	args := strings.TrimSpace(read(t, filepath.Join(bin, "args")))
 	require.Equal(t, "deploy -root "+runtime.Root+" -service api-dev -image docker.io/o/api@sha256:1 -version r3.c2 -strategy bluegreen -run-url https://platform/api-dev", args)
 	require.Equal(t, "switching traffic\n", out.String())
+}
+
+func Test_Apply_RoutesOverPlainHTTPWhenHTTPSIsOff(t *testing.T) {
+	runtime, _ := setup(t)
+	runtime.HTTPS = false
+
+	require.NoError(t, runtime.Apply(context.Background(), workload("api.dev.kalz.one", ""), &bytes.Buffer{}))
+
+	service := read(t, filepath.Join(runtime.Root, "stack", "deploy", "api-dev.yml"))
+	require.Contains(t, service, "entrypoint: web\n")
+	require.NotContains(t, service, "tls")
 }
 
 func Test_Apply_AServiceWithoutHostIsAWorker(t *testing.T) {
@@ -235,4 +248,16 @@ func Test_AFailedRemovalKeepsTheWorkloadsFiles(t *testing.T) {
 	require.Error(t, err)
 	_, statErr := os.Stat(filepath.Join(runtime.Root, "secrets", "api-dev.env"))
 	require.NoError(t, statErr)
+}
+
+func Test_New_LinksRunsToTheConsole(t *testing.T) {
+	runtime := deployctl.New(agent.Config{PlatformURL: "http://127.0.0.1:8095", ConsoleURL: "http://kalzone.localtest.me/"})
+
+	require.Equal(t, "http://kalzone.localtest.me/services/api/env/dev", runtime.RunURL(workload("api.example.com", "")))
+}
+
+func Test_New_LinksRunsToThePlatformWithoutAConsoleURL(t *testing.T) {
+	runtime := deployctl.New(agent.Config{PlatformURL: "https://platform.kalz.one/"})
+
+	require.Equal(t, "https://platform.kalz.one/services/api/env/dev", runtime.RunURL(workload("api.example.com", "")))
 }
