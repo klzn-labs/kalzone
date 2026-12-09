@@ -16,6 +16,7 @@ FROM ${BINARIES} AS binaries
 FROM alpine:3.22 AS agent
 RUN apk add --no-cache ca-certificates docker-cli docker-cli-compose
 COPY --from=binaries /out/agent /usr/local/bin/agent
+COPY --from=binaries /out/deployctl /usr/local/bin/deployctl
 ENTRYPOINT ["agent"]
 
 FROM alpine:3.22 AS queued
