@@ -1,0 +1,17 @@
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: kalzone-rollback
+    template: |
+      {{ define "kalzone.rollback.title" }}{{ range .Alerts.Firing }}{{ .Labels.service }} rolled back{{ end }}{{ end }}
+
+      {{ define "kalzone.rollback.step" }}{{ if eq . "gate" }}traffic check{{ else if eq . "start" }}container start{{ else if eq . "ready" }}readiness probe{{ else if eq . "smoke" }}smoke check{{ else }}{{ . }}{{ end }}{{ end }}
+
+      {{ define "kalzone.rollback.version" }}{{ if . }}`{{ reReplaceAll "^([0-9a-f]{7})[0-9a-f]{33}" "$1" . }}`{{ else }}nothing, first deploy{{ end }}{{ end }}
+
+      {{ define "kalzone.rollback.message" }}{{ range .Alerts.Firing -}}
+      **Why:** {{ .Labels.reason }}
+      **Failed at:** {{ template "kalzone.rollback.step" .Labels.step }} · **Tried:** {{ template "kalzone.rollback.version" .Labels.version }} · **Still live:** {{ template "kalzone.rollback.version" .Labels.previous }}
+      {{ if .Labels.run_url }}[Deploy run]({{ .Labels.run_url }}) · {{ end }}[Dashboard]({{ $.ExternalURL }}d/kalzone-http?var-service={{ .Labels.service }}&time={{ .Labels.at_ms }}&time.window=600000)
+      {{ end }}{{ end }}

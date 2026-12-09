@@ -1,0 +1,38 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: kalzone-alerts
+    receivers:
+      - uid: kalzone-alerts
+        type: discord
+        settings:
+          url: {{printf "%q" .AlertWebhook}}
+          use_discord_username: false
+  - orgId: 1
+    name: kalzone-rollbacks
+    receivers:
+      - uid: kalzone-rollbacks
+        type: discord
+        disableResolveMessage: true
+        settings:
+          url: {{printf "%q" .AlertWebhook}}
+          use_discord_username: false
+          title: '{{`{{ template "kalzone.rollback.title" . }}`}}'
+          message: '{{`{{ template "kalzone.rollback.message" . }}`}}'
+
+policies:
+  - orgId: 1
+    receiver: kalzone-alerts
+    group_by: [alertname, service]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      - receiver: kalzone-rollbacks
+        object_matchers:
+          - ['kind', '=', 'rollback']
+        group_by: [alertname, service, at_ms]
+        group_wait: 10s
+        group_interval: 1m
+        repeat_interval: 24h
