@@ -50,6 +50,7 @@ GitHub repo ── build (Actions) ── release ── deployment (release + c
 
 | Document | Covers |
 |---|---|
+| [Self-hosting](docs/self-hosting.md) | installing Kalzone with Docker Compose, settings, upgrades, backups |
 | [Development](docs/development.md) | layout, running locally, configuration, tests, releasing |
 | [Agents](docs/agents.md) | access tokens, the agent API, MCP, approvals |
 | [Services](docs/services.md) | onboarding, builds and releases, deleting a service |
@@ -61,22 +62,21 @@ GitHub repo ── build (Actions) ── release ── deployment (release + c
 
 ## Quick start
 
+You need an x86-64 (amd64) VPS with Docker and a domain. Point `kalzone.example.com` and `*.example.com` at the VPS IP, then run:
+
 ```
-docker run -d --name platform-mysql -e MYSQL_ROOT_PASSWORD=test -p 3306:3306 mysql:8
-docker exec platform-mysql mysql -uroot -ptest -e "CREATE DATABASE platform"
-make run
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/compose.yml -o compose.yml
+echo "KALZONE_DOMAIN=example.com" > .env
+docker compose up -d
+docker compose exec controlplane controlplane setup-link
 ```
 
-On its first start the control plane logs a one-time setup link,
-`WARN setup: open http://localhost:8080/join/… to create the owner`. Open it, pick a
-username and password, and the page hands you an agent token with the
-`claude mcp add` command to paste. The link lasts 24 hours; print a fresh one with
-`go run ./cmd/controlplane setup-link` (inside a container, `controlplane setup-link`).
-Set `PLATFORM_BASE_URL` to the address people open in their browser (for example
-`https://kalzone.example.com`): links are built from it, and forms sent from any other address are refused.
+The last command prints `https://kalzone.example.com/join/…`. Open it, pick a username and
+password to create the owner account, and the page shows an agent token with the
+`claude mcp add` command to paste.
 
-Needs Go 1.26. To sign people in with GitHub instead, see
-[Development](docs/development.md) for the two sign-in modes and every setting.
+[Self-hosting](docs/self-hosting.md) lists every setting, how to upgrade and what to back up.
+To run the code from this repository, see [Development](docs/development.md).
 
 ## License
 

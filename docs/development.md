@@ -37,6 +37,9 @@ app/authz                     the permission matrix
 app/web                       htmx pages, templates and static assets
 internal                      HTTP server, sessions, secret box, event bus, tests
 migrations                    schema, applied on start
+install                       the compose install: compose.yml, `prepare`, stack config, init.sh, tests
+cmd/deployctl                 the blue-green rollout tool the agent runs
+internal/deployctl            its code
 ```
 
 ## Running locally
@@ -50,6 +53,22 @@ make run
 ```
 
 Open the setup link the control plane logs on its first start and create the owner.
+
+## The compose install
+
+`install/compose.yml` is the file people download. `install/stack` holds the config templates
+that `controlplane prepare` renders under `KALZONE_ROOT`, and `install/stack/scripts/init.sh`
+creates the database users. See [Self-hosting](self-hosting.md) for how people use it.
+
+```
+make test-install
+make e2e-install
+```
+
+`make test-install` starts a throwaway MySQL and checks the provisioner against it.
+`make e2e-install` builds the three images, starts the whole stack on `localtest.me` over
+plain HTTP, creates the owner, deploys a service and starts the stack a second time. It
+refuses to run when a `kalzone` compose project, network or volume already exists.
 
 ## Sign-in modes
 
