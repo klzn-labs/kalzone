@@ -1,0 +1,62 @@
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+    watch: true
+entryPoints:
+  web:
+    address: ":80"
+{{- if .HTTPS}}
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: 300s
+{{- else}}
+    transport:
+      respondingTimeouts:
+        readTimeout: 300s
+{{- end}}
+  metrics:
+    address: ":8082"
+  internal:
+    address: ":8083"
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addServicesLabels: true
+    addRoutersLabels: true
+    buckets: [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]
+tracing:
+  serviceName: traefik
+  otlp:
+    grpc:
+      endpoint: otel-collector:4317
+      insecure: true
+ping: {}
+accessLog:
+  format: json
+  fields:
+    defaultMode: keep
+    names:
+      ClientAddr: drop
+      ClientHost: drop
+      ClientPort: drop
+      ClientUsername: drop
+    headers:
+      defaultMode: drop
+{{- if .HTTPS}}
+certificatesResolvers:
+  le:
+    acme:
+      storage: /letsencrypt/acme.json
+{{- if .ACMEEmail}}
+      email: {{.ACMEEmail}}
+{{- end}}
+      httpChallenge:
+        entryPoint: web
+{{- end}}

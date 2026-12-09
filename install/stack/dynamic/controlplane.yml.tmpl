@@ -1,0 +1,17 @@
+http:
+  routers:
+    controlplane:
+      rule: Host(`{{.Host}}`) && !Path(`/metrics`)
+      service: controlplane
+{{- if .HTTPS}}
+      entryPoints: [websecure]
+      tls:
+        certResolver: le
+{{- else}}
+      entryPoints: [web]
+{{- end}}
+  services:
+    controlplane:
+      loadBalancer:
+        servers:
+          - url: http://controlplane:8080

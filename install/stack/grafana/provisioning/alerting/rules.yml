@@ -1,0 +1,194 @@
+apiVersion: 1
+groups:
+- orgId: 1
+  name: kalzone
+  folder: Kalzone
+  interval: 1m
+  rules:
+  - uid: http-5xx
+    title: High 5xx ratio
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: critical
+    annotations:
+      summary: '{{ $labels.app }} 5xx ratio above 2%'
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: sum by (app) (label_replace(rate(traefik_service_requests_total{service=~".+-prod-(blue|green)@file",code=~"5.."}[5m]), "app", "$1", "service", "(.*)-(blue|green)@file")) / sum by (app) (label_replace(rate(traefik_service_requests_total{service=~".+-prod-(blue|green)@file"}[5m]), "app", "$1", "service", "(.*)-(blue|green)@file"))
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.02
+  - uid: http-p95
+    title: High p95 latency
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $labels.app }} p95 above 1s'
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: histogram_quantile(0.95, sum by (app, le) (label_replace(rate(traefik_service_request_duration_seconds_bucket{service=~".+-prod-(blue|green)@file"}[5m]), "app", "$1", "service", "(.*)-(blue|green)@file")))
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 1
+  - uid: deploy-rollback
+    title: Deploy rolled back
+    condition: C
+    for: 0s
+    noDataState: OK
+    execErrState: Error
+    labels:
+      kind: rollback
+      severity: warning
+    annotations:
+      summary: '{{ $labels.service }} rolled back: {{ $labels.reason }}'
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: time() - kalzone_deploy_last_rollback_timestamp_seconds < 900
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+  - uid: container-memory
+    title: Container near memory limit
+    condition: C
+    for: 5m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $labels.name }} above 90% of its memory limit'
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: max by (name) (container_memory_working_set_bytes{name!=""} / (container_spec_memory_limit_bytes{name!=""} > 0))
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.9
+  - uid: mysql-down
+    title: MySQL down
+    condition: C
+    for: 1m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: critical
+    annotations:
+      summary: MySQL is not reachable
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: 1 - mysql_up
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+  - uid: host-cpu
+    title: Host CPU saturated
+    condition: C
+    for: 10m
+    noDataState: OK
+    execErrState: Error
+    labels:
+      severity: warning
+    annotations:
+      summary: VPS CPU above 90%
+    data:
+    - refId: A
+      datasourceUid: prometheus
+      relativeTimeRange:
+        from: 600
+        to: 0
+      model:
+        refId: A
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))
+        instant: true
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.9

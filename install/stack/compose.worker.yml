@@ -1,0 +1,10 @@
+services:
+  app:
+    extends:
+      file: compose.app.yml
+      service: app
+    command: ["${COMMAND}"]
+
+networks:
+  kalzone:
+    external: true
