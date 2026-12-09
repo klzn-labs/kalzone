@@ -44,7 +44,7 @@ var defaultLimits = limits{
 	MinRequests: 30, MaxErrorRatio: 0.01, ErrorFactor: 2, MaxP95: "1s", LatencyFactor: 1.5, LatencySlack: "250ms",
 }
 
-func serviceDefinition(w agentapi.Workload, internalEntrypoints map[string]string) (serviceFile, error) {
+func serviceDefinition(w agentapi.Workload, internalEntrypoints map[string]string, https bool) (serviceFile, error) {
 	s := serviceFile{
 		Name: w.Name, Port: w.Spec.Port, HealthPath: w.Spec.HealthPath, MemLimit: fmt.Sprintf("%dm", w.Spec.MemoryMB),
 	}
@@ -54,7 +54,11 @@ func serviceDefinition(w agentapi.Workload, internalEntrypoints map[string]strin
 	case w.Spec.Host == "":
 		return asWorker(s, w.Spec.Command)
 	}
-	s.Entrypoint, s.Rule, s.TLS = "websecure", hostRule(append([]string{w.Spec.Host}, w.Spec.Aliases...)), true
+	rule := hostRule(append([]string{w.Spec.Host}, w.Spec.Aliases...))
+	s.Entrypoint, s.Rule, s.TLS = "web", rule, false
+	if https {
+		s.Entrypoint, s.TLS = "websecure", true
+	}
 	return withRollout(s), nil
 }
 
@@ -89,7 +93,7 @@ func asWorker(s serviceFile, command string) (serviceFile, error) {
 }
 
 func (r Runtime) writeFiles(w agentapi.Workload) error {
-	def, err := serviceDefinition(w, r.InternalEntrypoints)
+	def, err := serviceDefinition(w, r.InternalEntrypoints, r.HTTPS)
 	if err != nil {
 		return err
 	}

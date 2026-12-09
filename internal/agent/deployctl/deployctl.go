@@ -1,6 +1,7 @@
 package deployctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,12 +23,13 @@ type Runtime struct {
 	RunURL    func(w agentapi.Workload) string
 
 	InternalEntrypoints map[string]string
+	HTTPS               bool
 }
 
 func New(cfg agent.Config) Runtime {
-	base := strings.TrimRight(cfg.PlatformURL, "/")
+	base := strings.TrimRight(cmp.Or(cfg.ConsoleURL, cfg.PlatformURL), "/")
 	return Runtime{
-		Root: cfg.Root, Deployctl: cfg.Deployctl, Docker: cfg.Docker, InternalEntrypoints: cfg.InternalEntrypoints,
+		Root: cfg.Root, Deployctl: cfg.Deployctl, Docker: cfg.Docker, InternalEntrypoints: cfg.InternalEntrypoints, HTTPS: cfg.HTTPS,
 		RunURL: func(w agentapi.Workload) string { return base + "/services/" + w.Service + "/env/" + w.Environment },
 	}
 }

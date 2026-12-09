@@ -1,6 +1,8 @@
 package queued_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -75,4 +77,20 @@ func Test_LoadConfig_RefusesABrokenGovernor(t *testing.T) {
 	_, err := queued.LoadConfig()
 
 	require.ErrorContains(t, err, "STALE_AFTER")
+}
+
+func Test_LoadConfig_ReadsTokenAndNATSPasswordFromFiles(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("tok-file\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "nats"), []byte("nats-file\n"), 0o600))
+	t.Setenv("QUEUED_PLATFORM_URL", "https://platform.kalz.one")
+	t.Setenv("QUEUED_NATS_URL", "nats://nats:4222")
+	t.Setenv("QUEUED_TOKEN_FILE", filepath.Join(dir, "token"))
+	t.Setenv("QUEUED_NATS_PASSWORD_FILE", filepath.Join(dir, "nats"))
+
+	cfg, err := queued.LoadConfig()
+
+	require.NoError(t, err)
+	require.Equal(t, "tok-file", cfg.Token)
+	require.Equal(t, "nats-file", cfg.NATSPassword)
 }
