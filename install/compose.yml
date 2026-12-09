@@ -1,0 +1,368 @@
+name: kalzone
+
+services:
+  prepare:
+    image: adrianozdp/kalzone-controlplane:${KALZONE_VERSION:-edge}
+    command: [prepare]
+    user: "0"
+    environment:
+      KALZONE_DOMAIN: ${KALZONE_DOMAIN:?add KALZONE_DOMAIN=example.com to .env next to compose.yml}
+      KALZONE_HOST: ${KALZONE_HOST:-}
+      KALZONE_HTTPS: ${KALZONE_HTTPS:-on}
+      KALZONE_ACME_EMAIL: ${KALZONE_ACME_EMAIL:-}
+      KALZONE_ALERT_WEBHOOK: ${KALZONE_ALERT_WEBHOOK:-}
+      KALZONE_ROOT: ${KALZONE_ROOT:-/opt/kalzone}
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}:${KALZONE_ROOT:-/opt/kalzone}
+    network_mode: none
+    restart: "no"
+
+  mysql:
+    image: mysql:8.0
+    command: [--innodb-buffer-pool-size=384M, --max-connections=150]
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/kalzone/root_password
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/mysql:/run/secrets/kalzone:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1, --silent]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 300s
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    mem_limit: 1g
+    restart: unless-stopped
+    networks: [kalzone]
+
+  init:
+    image: mysql:8.0
+    entrypoint: [bash, "${KALZONE_ROOT:-/opt/kalzone}/stack/scripts/init.sh"]
+    environment:
+      MYSQL_HOST: mysql
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/scripts:${KALZONE_ROOT:-/opt/kalzone}/stack/scripts:ro
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/init:/run/secrets/kalzone:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+    networks: [kalzone]
+
+  mysqld-exporter:
+    image: prom/mysqld-exporter:v0.17.2
+    command:
+      - --config.my-cnf=/run/secrets/kalzone/my.cnf
+      - --mysqld.address=mysql:3306
+      - --mysqld.username=exporter
+      - --collect.info_schema.processlist
+      - --collect.perf_schema.eventsstatements
+      - --collect.perf_schema.eventsstatements.limit=1000
+      - --collect.perf_schema.eventsstatements.digest_text_limit=400
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/exporter:/run/secrets/kalzone:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+      init:
+        condition: service_completed_successfully
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  nats:
+    image: nats:2.12.11-alpine
+    command: [-c, /run/secrets/kalzone/nats.conf]
+    environment:
+      GOMEMLIMIT: 100MiB
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/nats:/run/secrets/kalzone:ro
+      - nats-data:/data
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  nats-exporter:
+    image: natsio/prometheus-nats-exporter:0.20.2
+    command: [-varz, -connz, -jsz=all, "http://nats:8222"]
+    depends_on:
+      nats:
+        condition: service_healthy
+    mem_limit: 32m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  traefik:
+    image: traefik:v3.5
+    command: ["--configFile=${KALZONE_ROOT:-/opt/kalzone}/stack/traefik/traefik.yml"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/traefik:${KALZONE_ROOT:-/opt/kalzone}/stack/traefik:ro
+      - ${KALZONE_ROOT:-/opt/kalzone}/dynamic:/etc/traefik/dynamic:ro
+      - letsencrypt:/letsencrypt
+    healthcheck:
+      test: [CMD, wget, -q, --spider, "http://127.0.0.1:8080/ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=${KALZONE_ROOT:-/opt/kalzone}/stack/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-remote-write-receiver
+      - --web.enable-lifecycle
+      - --enable-feature=exemplar-storage
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/prometheus:${KALZONE_ROOT:-/opt/kalzone}/stack/prometheus:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 768m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_PATHS_CONFIG: ${KALZONE_ROOT:-/opt/kalzone}/stack/grafana/grafana.ini
+      GF_PATHS_PROVISIONING: ${KALZONE_ROOT:-/opt/kalzone}/stack/grafana/provisioning
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/kalzone/admin_password
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_PROXY_ENABLED: "false"
+      GF_AUTH_JWT_ENABLED: "true"
+      GF_AUTH_JWT_HEADER_NAME: X-JWT-Assertion
+      GF_AUTH_JWT_USERNAME_CLAIM: sub
+      GF_AUTH_JWT_EMAIL_CLAIM: email
+      GF_AUTH_JWT_JWK_SET_FILE: /run/secrets/kalzone/jwt-keys.json
+      GF_AUTH_JWT_AUTO_SIGN_UP: "true"
+      GF_AUTH_JWT_SKIP_ORG_ROLE_SYNC: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: None
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/grafana:${KALZONE_ROOT:-/opt/kalzone}/stack/grafana:ro
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/grafana:/run/secrets/kalzone:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  loki:
+    image: grafana/loki:3.5.3
+    command: ["-config.file=${KALZONE_ROOT:-/opt/kalzone}/stack/loki/loki.yml"]
+    user: root
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/loki:${KALZONE_ROOT:-/opt/kalzone}/stack/loki:ro
+      - loki-data:/loki
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  alloy:
+    image: grafana/alloy:v1.10.2
+    command: [run, "${KALZONE_ROOT:-/opt/kalzone}/stack/alloy/config.alloy", --storage.path=/var/lib/alloy]
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/alloy:${KALZONE_ROOT:-/opt/kalzone}/stack/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  tempo:
+    image: grafana/tempo:2.8.2
+    user: root
+    command: ["-config.file=${KALZONE_ROOT:-/opt/kalzone}/stack/tempo/tempo.yml"]
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/tempo:${KALZONE_ROOT:-/opt/kalzone}/stack/tempo:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 512m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.133.0
+    command: ["--config=${KALZONE_ROOT:-/opt/kalzone}/stack/otel-collector/config.yml"]
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/stack/otel-collector:${KALZONE_ROOT:-/opt/kalzone}/stack/otel-collector:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    ports:
+      - "127.0.0.1:9091:9091"
+    mem_limit: 64m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command: [--path.rootfs=/host]
+    pid: host
+    volumes:
+      - /:/host:ro
+    mem_limit: 64m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  controlplane:
+    image: adrianozdp/kalzone-controlplane:${KALZONE_VERSION:-edge}
+    environment:
+      PLATFORM_PATH: /run/secrets/kalzone
+      PLATFORM_DB_MAX_OPEN_CONNS: "5"
+      GIN_MODE: release
+      GOMEMLIMIT: 192MiB
+    ports:
+      - "127.0.0.1:8095:8080"
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/controlplane:/run/secrets/kalzone:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+      init:
+        condition: service_completed_successfully
+    mem_limit: 256m
+    restart: unless-stopped
+    networks: [kalzone]
+
+  agent:
+    image: adrianozdp/kalzone-agent:${KALZONE_VERSION:-edge}
+    network_mode: host
+    environment:
+      AGENT_PLATFORM_URL: http://127.0.0.1:8095
+      AGENT_TOKEN_FILE: /run/secrets/kalzone/token
+      AGENT_CONSOLE_URL_FILE: /run/secrets/kalzone/console_url
+      AGENT_ROOT: ${KALZONE_ROOT:-/opt/kalzone}
+      AGENT_HTTPS: ${KALZONE_HTTPS:-on}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${KALZONE_ROOT:-/opt/kalzone}:${KALZONE_ROOT:-/opt/kalzone}
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/agent:/run/secrets/kalzone:ro
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+        restart: true
+    mem_limit: 96m
+    restart: unless-stopped
+
+  queued:
+    image: adrianozdp/kalzone-queued:${KALZONE_VERSION:-edge}
+    environment:
+      QUEUED_PLATFORM_URL: http://controlplane:8080
+      QUEUED_TOKEN_FILE: /run/secrets/kalzone/token
+      QUEUED_NATS_URL: nats://nats:4222
+      QUEUED_NATS_USER: queued
+      QUEUED_NATS_PASSWORD_FILE: /run/secrets/kalzone/nats_password
+      QUEUED_ADAPTIVE_PROMETHEUS_URL: http://prometheus:9090
+      QUEUED_ADAPTIVE_SETPOINT: "50"
+      QUEUED_ADAPTIVE_PERIOD: 15s
+      QUEUED_ADAPTIVE_KP: "0.005"
+      QUEUED_ADAPTIVE_KI: "0.0002"
+    volumes:
+      - ${KALZONE_ROOT:-/opt/kalzone}/secrets/platform/queued:/run/secrets/kalzone:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      nats:
+        condition: service_healthy
+    mem_limit: 96m
+    restart: unless-stopped
+    networks: [kalzone]
+
+volumes:
+  letsencrypt:
+  mysql-data:
+  nats-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  alloy-data:
+  tempo-data:
+
+networks:
+  kalzone:
+    name: kalzone
