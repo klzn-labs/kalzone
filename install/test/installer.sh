@@ -360,6 +360,30 @@ test_a_traefik_this_run_started_is_not_restarted() {
   contains "stopped, then changed" "$(start_with_traefik running off)" "compose up -d --force-recreate traefik"
 }
 
+start_with_curl() {
+  local bin="$WORK/grafana-bin"
+  stub "$bin" docker 'exit 0'
+  stub "$bin" curl "echo \"\${@: -1}\" >>'$WORK/curl.urls'; $1"
+  : >"$WORK/curl.urls"
+  PATH="$bin:$PATH" start_kalzone 2>&1
+}
+
+test_the_start_waits_for_grafana_after_the_console() {
+  traefik_answers
+  ANSWERS[KALZONE_HTTPS]=off
+  start_with_curl 'exit 0' >/dev/null
+  expect "probes in order" "$(cat "$WORK/curl.urls")" "http://127.0.0.1/healthz
+http://127.0.0.1:3000/grafana/api/health"
+}
+
+test_a_grafana_still_starting_does_not_fail_the_install() {
+  local out
+  traefik_answers
+  ANSWERS[KALZONE_HTTPS]=off
+  out="$(GRAFANA_SECONDS=0 start_with_curl "[[ \"\${@: -1}\" != *grafana* ]]")" || fail "start failed: $out"
+  contains "warning" "$out" "still starting"
+}
+
 run_installer() {
   local bin
   bin="$(forbidden_bin)"

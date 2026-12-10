@@ -6,6 +6,7 @@ TTY_INPUT="${TTY_INPUT:-/dev/tty}"
 INSTALL_DIR=/opt/kalzone
 INTERACTIVE=0
 MEMORY_KIB=0
+GRAFANA_SECONDS=180
 RELEASE=""
 VALUE_FLAGS=" domain host email size webhook version dir compose-url "
 MANAGED_KEYS=(KALZONE_DOMAIN KALZONE_HOST KALZONE_HTTPS KALZONE_ACME_EMAIL KALZONE_ALERT_WEBHOOK KALZONE_ROOT
@@ -640,9 +641,10 @@ start_kalzone() {
   if [[ -n "$traefik_was_running" ]] && traefik_config_changed; then
     compose_up "$log" --force-recreate traefik || start_failed "$log" "restarting Traefik with its new settings failed"
   fi
-  wait_for_console || start_failed "$log" "$(base_url)/healthz did not answer within 5 minutes"
+  wait_for 300 console_answers || start_failed "$log" "$(base_url)/healthz did not answer within 5 minutes"
   traefik_config_hash >"$INSTALL_DIR/.traefik-config.sha256"
   printf '✓\n'
+  wait_for_grafana
 }
 
 traefik_config_changed() {
@@ -679,12 +681,25 @@ start_failed() {
 run in $INSTALL_DIR, show more"
 }
 
-wait_for_console() {
-  local deadline=$((SECONDS + 300))
-  until console_answers; do
+wait_for() {
+  local deadline=$((SECONDS + $1))
+  until "$2"; do
     ((SECONDS < deadline)) || return 1
     sleep 3
   done
+}
+
+wait_for_grafana() {
+  printf 'Waiting for Grafana to set up its database… '
+  if wait_for "$GRAFANA_SECONDS" grafana_answers; then
+    printf '✓\n'
+    return 0
+  fi
+  printf '✗ still starting; dashboards and deploy marks appear once it answers\n'
+}
+
+grafana_answers() {
+  curl -fs -o /dev/null --max-time 5 http://127.0.0.1:3000/grafana/api/health
 }
 
 console_answers() {
