@@ -13,6 +13,7 @@ type Settings struct {
 	HTTPS        bool
 	ACMEEmail    string
 	AlertWebhook string
+	Tracing      bool
 }
 
 var bareDomain = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
@@ -33,6 +34,7 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 	return Settings{
 		Domain: domain, Host: host, HTTPS: https,
 		ACMEEmail: getenv("KALZONE_ACME_EMAIL"), AlertWebhook: getenv("KALZONE_ALERT_WEBHOOK"),
+		Tracing: hasProfile(getenv("KALZONE_PROFILES"), "tracing"),
 	}, nil
 }
 
@@ -61,4 +63,13 @@ func (s Settings) BaseURL() string {
 		return "https://" + s.Host
 	}
 	return "http://" + s.Host
+}
+
+func hasProfile(profiles, name string) bool {
+	for _, profile := range strings.Split(profiles, ",") {
+		if strings.TrimSpace(profile) == name {
+			return true
+		}
+	}
+	return false
 }

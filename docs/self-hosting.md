@@ -4,7 +4,7 @@ Kalzone installs with one `compose.yml` and `docker compose up -d`.
 
 ## What you need
 
-- An x86-64 (amd64) VPS with Docker and the Compose plugin; the images are not built for ARM yet. The stack uses about 1.2 GB of memory and fits a 4 GB VPS.
+- An x86-64 (amd64) VPS with Docker and the Compose plugin; the images are not built for ARM yet. The stack uses about 1.2 GB of memory and fits a 4 GB VPS; a 2 GB VPS works with the small settings below.
 - A domain you control.
 - Two DNS records pointing at the VPS IP: `kalzone.example.com` and `*.example.com`.
 - Ports 80 and 443 open and free, so no nginx or Apache on the host. The loopback ports 3000,
@@ -46,6 +46,13 @@ Put settings in `.env` next to `compose.yml`.
 | `KALZONE_ALERT_WEBHOOK` | empty | Discord webhook that receives alerts and rollback messages; empty turns them off |
 | `KALZONE_ROOT` | `/opt/kalzone` | host directory Kalzone writes its files to |
 | `KALZONE_VERSION` | the release the file came from | image tag to run; `compose.yml` from the repository defaults to `edge` |
+| `KALZONE_MYSQL_BUFFER_POOL` | `256M` | InnoDB buffer pool size of the platform database |
+| `KALZONE_MYSQL_MEMORY` | `768m` | memory limit of the platform database |
+| `KALZONE_METRICS_RETENTION` | `15d` | how long Prometheus keeps metrics |
+| `KALZONE_PROMETHEUS_MEMORY` | `768m` | memory limit of Prometheus |
+| `COMPOSE_PROFILES` | empty | `tracing` also runs Tempo, which keeps traces 3 days and needs up to 512 MB more |
+
+After removing `tracing` from `COMPOSE_PROFILES`, run `docker compose rm -sf tempo`.
 
 After you edit `.env`, run `docker compose up -d`; it renders the config again and restarts the
 services that read it. After changing `KALZONE_HTTPS` or `KALZONE_ACME_EMAIL`, also run

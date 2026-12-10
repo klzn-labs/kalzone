@@ -9,6 +9,7 @@ import (
 
 	"github.com/klzn-labs/kalzone/install"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 type chownCall struct {
@@ -167,4 +168,43 @@ func Test_Stack_AppComposeFilesHaveNoHealthCheck(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, string(raw), "healthcheck", name)
 	}
+}
+
+var tracingFiles = [][]string{
+	{"stack", "otel-collector", "config.yml"},
+	{"stack", "prometheus", "prometheus.yml"},
+	{"stack", "grafana", "provisioning", "datasources", "datasources.yml"},
+}
+
+func requireValidYAML(t *testing.T, root string) {
+	t.Helper()
+	for _, file := range tracingFiles {
+		var out map[string]any
+		path := append([]string{root}, file...)
+		require.NoError(t, yaml.Unmarshal([]byte(read(t, path...)), &out), file[len(file)-1])
+	}
+}
+
+func Test_Render_LeavesTempoOutWithoutTracing(t *testing.T) {
+	root, _ := renderWith(t, install.Settings{Host: "h.example.com"})
+	requireValidYAML(t, root)
+	collector := read(t, root, "stack", "otel-collector", "config.yml")
+	require.NotContains(t, collector, "tempo")
+	require.Contains(t, collector, "exporters: [spanmetrics]")
+	require.NotContains(t, read(t, root, "stack", "prometheus", "prometheus.yml"), "tempo:3200")
+	datasources := read(t, root, "stack", "grafana", "provisioning", "datasources", "datasources.yml")
+	require.NotContains(t, datasources, "http://tempo:3200")
+	require.Contains(t, datasources, "deleteDatasources")
+}
+
+func Test_Render_SendsTracesToTempoWithTracing(t *testing.T) {
+	root, _ := renderWith(t, install.Settings{Host: "h.example.com", Tracing: true})
+	requireValidYAML(t, root)
+	collector := read(t, root, "stack", "otel-collector", "config.yml")
+	require.Contains(t, collector, "exporters: [otlp/tempo, spanmetrics]")
+	require.Contains(t, collector, "endpoint: tempo:4317")
+	require.Contains(t, read(t, root, "stack", "prometheus", "prometheus.yml"), "tempo:3200")
+	datasources := read(t, root, "stack", "grafana", "provisioning", "datasources", "datasources.yml")
+	require.Contains(t, datasources, "http://tempo:3200")
+	require.NotContains(t, datasources, "deleteDatasources")
 }
