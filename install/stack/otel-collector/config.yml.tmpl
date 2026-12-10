@@ -25,10 +25,12 @@ connectors:
       enabled: true
 
 exporters:
+{{- if .Tracing}}
   otlp/tempo:
     endpoint: tempo:4317
     tls:
       insecure: true
+{{- end}}
   prometheus:
     endpoint: 0.0.0.0:8889
     enable_open_metrics: true
@@ -38,7 +40,7 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [otlp/tempo, spanmetrics]
+      exporters: [{{if .Tracing}}otlp/tempo, {{end}}spanmetrics]
     metrics:
       receivers: [otlp, spanmetrics]
       processors: [memory_limiter, batch]

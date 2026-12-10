@@ -11,6 +11,7 @@ services:
       KALZONE_HTTPS: ${KALZONE_HTTPS:-on}
       KALZONE_ACME_EMAIL: ${KALZONE_ACME_EMAIL:-}
       KALZONE_ALERT_WEBHOOK: ${KALZONE_ALERT_WEBHOOK:-}
+      KALZONE_PROFILES: ${COMPOSE_PROFILES:-}
       KALZONE_ROOT: ${KALZONE_ROOT:-/opt/kalzone}
     volumes:
       - ${KALZONE_ROOT:-/opt/kalzone}:${KALZONE_ROOT:-/opt/kalzone}
@@ -19,7 +20,7 @@ services:
 
   mysql:
     image: mysql:8.0
-    command: [--innodb-buffer-pool-size=384M, --max-connections=150]
+    command: ["--innodb-buffer-pool-size=${KALZONE_MYSQL_BUFFER_POOL:-256M}", --max-connections=150]
     environment:
       MYSQL_ROOT_PASSWORD_FILE: /run/secrets/kalzone/root_password
     volumes:
@@ -34,7 +35,7 @@ services:
     depends_on:
       prepare:
         condition: service_completed_successfully
-    mem_limit: 1g
+    mem_limit: ${KALZONE_MYSQL_MEMORY:-768m}
     restart: unless-stopped
     networks: [kalzone]
 
@@ -132,7 +133,7 @@ services:
     command:
       - --config.file=${KALZONE_ROOT:-/opt/kalzone}/stack/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.time=${KALZONE_METRICS_RETENTION:-15d}
       - --web.enable-remote-write-receiver
       - --web.enable-lifecycle
       - --enable-feature=exemplar-storage
@@ -145,7 +146,7 @@ services:
       prepare:
         condition: service_completed_successfully
         restart: true
-    mem_limit: 768m
+    mem_limit: ${KALZONE_PROMETHEUS_MEMORY:-768m}
     restart: unless-stopped
     networks: [kalzone]
 
@@ -216,6 +217,7 @@ services:
 
   tempo:
     image: grafana/tempo:2.8.2
+    profiles: [tracing]
     user: root
     command: ["-config.file=${KALZONE_ROOT:-/opt/kalzone}/stack/tempo/tempo.yml"]
     volumes:

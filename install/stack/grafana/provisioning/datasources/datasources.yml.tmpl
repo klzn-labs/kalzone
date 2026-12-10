@@ -1,5 +1,9 @@
 apiVersion: 1
-
+{{if not .Tracing}}
+deleteDatasources:
+  - name: Tempo
+    orgId: 1
+{{end}}
 datasources:
   - name: Prometheus
     uid: prometheus
@@ -7,10 +11,13 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+{{- if .Tracing}}
     jsonData:
       exemplarTraceIdDestinations:
         - name: trace_id
           datasourceUid: tempo
+{{- end}}
+{{- if .Tracing}}
 
   - name: Tempo
     uid: tempo
@@ -24,6 +31,7 @@ datasources:
         enabled: true
       tracesToMetrics:
         datasourceUid: prometheus
+{{- end}}
 
   - name: Loki
     uid: loki

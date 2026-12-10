@@ -70,3 +70,12 @@ func Test_SettingsFromEnv_AcceptsAConsoleHost(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "console.example.com", s.Host)
 }
+
+func Test_SettingsFromEnv_TurnsTracingOnWithTheTracingProfile(t *testing.T) {
+	cases := map[string]bool{"": false, "tracing": true, "debug, tracing": true, "debug,tracing": true, "tracingx": false, "debug": false}
+	for profiles, want := range cases {
+		s, err := install.SettingsFromEnv(envOf(map[string]string{"KALZONE_DOMAIN": "example.com", "KALZONE_PROFILES": profiles}))
+		require.NoError(t, err, profiles)
+		require.Equal(t, want, s.Tracing, profiles)
+	}
+}
