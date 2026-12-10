@@ -10,6 +10,7 @@ test:
 	go test -p 1 -count=1 ./...
 
 test-install:
+	bash install/test/installer.sh
 	bash install/test/provisioner.sh
 
 e2e-install:
