@@ -65,7 +65,12 @@ jobs:
             exit 1
           fi
           grep -q "KALZONE_VERSION:-$version}" compose.yml
+      - name: Pin the version in the installer
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed "s/^KALZONE_RELEASE=edge$/KALZONE_RELEASE=$version/" install/install.sh > install.sh
+          grep -qx "KALZONE_RELEASE=$version" install.sh
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" compose.yml --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" compose.yml install.sh --generate-notes

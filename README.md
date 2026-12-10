@@ -62,21 +62,30 @@ GitHub repo ── build (Actions) ── release ── deployment (release + c
 
 ## Quick start
 
-You need an x86-64 (amd64) VPS with Docker and a domain. Point `kalzone.example.com` and `*.example.com` at the VPS IP, then run:
+You need an x86-64 (amd64) Linux server and a domain. Point `kalzone.example.com` and
+`*.example.com` at the server's IP, then run on the server:
 
 ```
-curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/compose.yml -o compose.yml
-echo "KALZONE_DOMAIN=example.com" > .env
-docker compose up -d
-docker compose exec controlplane controlplane setup-link
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/install.sh | sudo bash
 ```
 
-The last command prints `https://kalzone.example.com/join/…`. Open it, pick a username and
+The installer offers to install Docker when it is missing, asks for your domain and the
+server's size, starts Kalzone in `/opt/kalzone` and prints
+`Create your account: https://kalzone.example.com/join/…`. Open the link, pick a username and
 password to create the owner account, and the page shows an agent token with the
 `claude mcp add` command to paste.
 
-[Self-hosting](docs/self-hosting.md) lists every setting, how to upgrade and what to back up.
-To run the code from this repository, see [Development](docs/development.md).
+A script or an agent installs without questions:
+
+```
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/install.sh | sudo bash -s -- --domain example.com --size medium --yes
+```
+
+The questions have options, `--domain`, `--host`, `--email`, `--size` and `--webhook`, and
+`--http`, `--version`, `--dir` and `--compose-url` change the rest.
+[Self-hosting](docs/self-hosting.md#install) says what each one sets, how to install by hand, how
+to upgrade and what to back up. To run the code from this repository, see
+[Development](docs/development.md).
 
 ## License
 

@@ -1,10 +1,13 @@
 # Self-hosting
 
-Kalzone installs with one `compose.yml` and `docker compose up -d`.
+Kalzone installs with one command that asks a few questions, or by hand with one `compose.yml`
+and `docker compose up -d`.
 
 ## What you need
 
-- An x86-64 (amd64) VPS with Docker and the Compose plugin; the images are not built for ARM yet. The stack uses about 1.2 GB of memory and fits a 4 GB VPS; a 2 GB VPS works with the small settings below.
+- An x86-64 (amd64) Linux VPS; the images are not built for ARM yet. The installer installs Docker and its Compose plugin
+  when they are missing; to install by hand you need them already. The stack uses about 1.2 GB of memory and fits a 4 GB
+  VPS; a 2 GB VPS works with the small size below.
 - A domain you control.
 - Two DNS records pointing at the VPS IP: `kalzone.example.com` and `*.example.com`.
 - Ports 80 and 443 open and free, so no nginx or Apache on the host. The loopback ports 3000,
@@ -12,8 +15,78 @@ Kalzone installs with one `compose.yml` and `docker compose up -d`.
 
 ## Install
 
-Create the DNS records before the first `up`: Traefik asks Let's Encrypt for the certificate
-as soon as the route loads.
+Create the DNS records first: Traefik asks Let's Encrypt for the certificates as soon as
+Kalzone starts. Then run, on the server:
+
+```
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/install.sh | sudo bash
+```
+
+The installer checks the server: x86-64 Linux, Docker with the Compose plugin (it offers to
+install Docker with Docker's `get.docker.com` script), the memory, and ports 80 and 443. It
+asks for your domain, the console address, an email address for Let's Encrypt, the size and a
+Discord webhook for alerts; only the domain is required. It checks that the DNS records point
+at the server, writes `compose.yml` and `.env` to `/opt/kalzone`, starts Kalzone and prints:
+
+```
+Create your account: https://kalzone.example.com/join/…
+```
+
+Open the link, pick a username and password, and you become the owner. The page then shows an
+agent token with the `claude mcp add` command to paste. The link works once and lasts 24 hours.
+Run the installer again for a fresh one while there is no owner; once there is one, it prints
+`Kalzone is running: https://kalzone.example.com` instead.
+
+With `--yes`, or without a terminal, as when a script or an agent runs it, the installer asks
+nothing and takes every default. Pass the answers as options:
+
+```
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/install.sh | sudo bash -s -- --domain example.com --size medium --yes
+```
+
+| Option | Sets | Default |
+|---|---|---|
+| `--domain example.com` | `KALZONE_DOMAIN` | required on the first install |
+| `--host console.example.com` | `KALZONE_HOST` | `kalzone.<domain>` |
+| `--email me@example.com` | `KALZONE_ACME_EMAIL` | none |
+| `--size small`, `medium` or `large` | `KALZONE_SIZE` and its settings, see [Sizes](#sizes) | from the server's memory |
+| `--webhook URL` | `KALZONE_ALERT_WEBHOOK`, a Discord webhook | none |
+| `--http` | `KALZONE_HTTPS=off` | HTTPS on |
+| `--version 0.2.0` | the release whose `compose.yml` is downloaded, `edge` or 0.2.0 and later; also moves a `KALZONE_VERSION` pin in `.env` | the pin in `.env`, else the installer's own release |
+| `--dir PATH` | where `compose.yml` and `.env` go, and `KALZONE_ROOT` | `/opt/kalzone` |
+| `--compose-url URL` | where `compose.yml` is downloaded from | the release's |
+| `--yes` | asks nothing and takes every default | asks when there is a terminal |
+
+On a later run the answers already in `.env` are the defaults. `--email ""` and `--webhook ""`
+clear a stored value. `.env` keeps every line the installer does not manage, such as a pinned
+`KALZONE_VERSION` or GitHub settings, but the installer rewrites `KALZONE_SIZE`, the size's
+settings and `COMPOSE_PROFILES` on every run, so tracing comes only with size large. To turn
+HTTPS back on after `--http`, delete the `KALZONE_HTTPS` line from `.env` and run the installer
+again.
+
+`.env` is readable by root only, so run later `docker compose` commands in `/opt/kalzone` with
+`sudo`. If the installer stops at `docker compose up -d`, it shows the end of
+`/opt/kalzone/install.log`; `sudo docker compose logs prepare` says which setting is wrong.
+
+### Sizes
+
+The installer picks the size from the server's memory, writes it to `.env` as `KALZONE_SIZE`
+and writes the size's settings next to it. `compose.yml` without them runs medium.
+
+| | small (under 3 GiB) | medium (under 7 GiB) | large |
+|---|---|---|---|
+| `KALZONE_MYSQL_BUFFER_POOL` | `128M` | `256M` | `1G` |
+| `KALZONE_MYSQL_MEMORY` | `512m` | `768m` | `2g` |
+| `KALZONE_METRICS_RETENTION` | `7d` | `15d` | `30d` |
+| `KALZONE_PROMETHEUS_MEMORY` | `512m` | `768m` | `1g` |
+| `COMPOSE_PROFILES` | unset | unset | `tracing` |
+
+Tracing runs Tempo, which keeps traces and needs up to 512 MB more. Moving from large to a
+smaller size removes it.
+
+### Install by hand
+
+Create the DNS records before the first `up`, then:
 
 ```
 curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/compose.yml -o compose.yml
@@ -64,12 +137,33 @@ while apps keep serving. Fix `.env` and run `docker compose up -d` again.
 
 ## Upgrade
 
+Run the installer again:
+
+```
+curl -fsSL https://github.com/klzn-labs/kalzone/releases/latest/download/install.sh | sudo bash
+```
+
+It downloads the new release's `compose.yml` and the images, keeps `.env`, where your answers
+are the defaults, and runs `docker compose up -d`. Add `--yes` to keep every answer without being
+asked. To stay on one version, set `KALZONE_VERSION` in `.env`: the installer then downloads that
+release's `compose.yml`, and `--version` moves the pin. Without a pin it never writes
+`KALZONE_VERSION`.
+
+If you installed by hand, download the new release's `compose.yml` over the old one, then run:
+
 ```
 docker compose pull && docker compose up -d
 ```
 
-To move to a new release, download its `compose.yml` first. To stay on one version, set
-`KALZONE_VERSION` in `.env`.
+### Upgrading from 0.1.0
+
+Tracing is now the `tracing` profile: put `COMPOSE_PROFILES=tracing` in `.env`, which the
+installer does with size large, or else run `docker compose rm -sf tempo` after the upgrade. The
+platform database's defaults dropped to `256M` of buffer pool and `768m` of memory; on an
+install by hand, set `KALZONE_MYSQL_BUFFER_POOL=384M` and `KALZONE_MYSQL_MEMORY=1g` in `.env` to
+keep the old values, while the installer sets them from the size. To move an install by hand to
+the installer, run the installer with `--dir` set to the directory that holds its `compose.yml`
+and `.env`.
 
 ## Where things live
 
