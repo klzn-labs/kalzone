@@ -159,7 +159,7 @@ deploy_run_link() {
 
 check_run_link() {
   local link
-  link="$(deploy_run_link)"
+  link="$(deploy_run_link)" || fail "4: Grafana's annotations API did not answer"
   [[ "$link" == "http://$CONSOLE/"* ]] || fail "4: the deploy annotation links its run to '$link', not to http://$CONSOLE/"
 }
 
